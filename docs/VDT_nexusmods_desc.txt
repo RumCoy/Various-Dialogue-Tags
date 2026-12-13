@@ -1,4 +1,4 @@
-[url=https://github.com/alandtse/CommonLibSSE-NG]SKSE plugin[/url] for [b][color=#f1c232]SE[/color][/b] 1.5.97, [b][color=#f1c232]AE[/color][/b] 1.6.x and 1.7.99, and [b][color=#f1c232]VR[/color][/b]. Tested on 1.6.1170.
+[url=https://github.com/alandtse/CommonLibSSE-NG]SKSE plugin[/url] for all [b][color=#f1c232]SE[/color][/b]/[b][color=#f1c232]AE[/color][/b] game versions up to 1.7.104, and [b][color=#f1c232]VR[/color][/b]. Tested on 1.6.1170 & 1.7.104.
 
 [b][color=#f1c232]Requirements[/color][/b]
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [url=https://www.nexusmods.com/skyrimspecialedition/mods/30379]Skyrim Script Extender (SKSE64)[/url]﻿ [b][color=#f1c232](Required)[/color][/b]
@@ -10,34 +10,37 @@
 [b][color=#f1c232]Compatibility[/color][/b]
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] Safe to enable/disable at any time during your save
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [b][color=#a4c2f4]Compatible with everything[/color][/b]
-[font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] Built-in tags for over [b][color=#f1c232]800 mods[/color][/b], optional automatic tags for all others
+[font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] Built-in tags for over [b][color=#f1c232]1180 mods[/color][/b], optional automatic tags for all others
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] More information in [b][color=#f1c232]Information[/color][/b] and [b][color=#f1c232]Compatibility[/color][/b] below
 
 [b][color=#a4c2f4]My Other Mods[/color][/b]
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [url=https://www.nexusmods.com/skyrimspecialedition/mods/151404]Various Book Tags (VBT)[/url]
+[font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [url=https://www.nexusmods.com/skyrimspecialedition/mods/203099]Various Quest Tags (VQT)[/url]
+[font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [url=https://www.nexusmods.com/skyrimspecialedition/mods/203093]Various Notification Tags (VNT)[/url]
 [font=Tahoma][color=#f1c232]   ﻿✧[/color][/font] [url=https://www.nexusmods.com/skyrimspecialedition/mods/141632]Skyrim Autocorrect (SKAU)[/url]﻿
 
 [center][img]https://staticdelivery.nexusmods.com/mods/1704/images/63625/63625-1676996761-82027629.png[/img][/center]
 Intended as a niche mod for those with multiple dialogue and relationship mods—originally meant to help keep track of which "Hey there!" is associated with the mod you wanted to use. Now, if you're not bothered by [b]dialogue tags[/b], VDT will let you know which mod is presenting which dialogue option. Inspired by KrisV777's [url=https://www.nexusmods.com/skyrimspecialedition/mods/135618]Dynamic Dialogue Replacer (DDR)[/url] and SkyHorizon's [url=https://www.nexusmods.com/skyrimspecialedition/mods/107676]Dynamic String Distributor (DSD)[/url], VDT dynamically adds tags to player dialogue options at runtime, avoiding the risks associated with editing plugins/ESPs.
 
-Once a mod/source context has been established by an originating dialogue branch, VDT automatically stops repeating the same tag through its subsequent dialogue. The optional [b]"Immersive" Mode[/b] can further drastically reduce shown tags, only showing them when multiple different tags/mods are present in the same dialogue menu—this is for players who mainly want [color=#a4c2f4][b]tags when multiple mods are adding options to the same menu, but otherwise prefer mod-added dialogue to blend in naturally[/b][/color] (without any tags).
+VDT already limits itself from repeating redundant tags by default. However, the optional [b]"Immersive" Mode[/b] (disabled by default) can further drastically reduce shown tags, only showing them when multiple different tags/mods are present in the same dialogue menu—this is for players who mainly want [color=#a4c2f4][b]tags when multiple mods are adding options to the same menu, but otherwise prefer mod-added dialogue to blend in naturally[/b][/color] (without any tags).
 
-By default, VDT only tags mods explicitly supported by the curated built-in list, by the [b]User Config[/b], or by user-created [b]VariousDialogueTags_*.ini[/b] files. The UserConfig also allows you to [color=#a4c2f4][b]automatically tag every mod-added dialogue option[/b][/color] (this is disabled by default). Alternatively, [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] allows you to control the presence of tags (including auto-generated tags and "Immersive" Mode) without manually editing the Config file.
+By default, VDT only tags mods explicitly supported by the curated built-in list or by user-created [b]VxT_TagDeck_*.toml[/b] dynamic files (one file works across all VxT mods). Additionally, the [b]UserConfig.toml[/b] allows you to: [color=#a4c2f4][b]automatically tag every mod-added dialogue option[/b][/color] (disabled by default); allow tags for vanilla/DLC/CC; and choose the tag's style and position. Alternatively, [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] adds settings in-game.
 
 [center][img]https://staticdelivery.nexusmods.com/mods/1704/images/63625/63625-1676996774-1699634888.png[/img][/center]
-VDT is an SKSE plugin, with [url=https://github.com/RumCoy/Various-Dialogue-Tags]source code available on GitHub[/url]. While it comes with its own curated built-in list of 800+ mods, players can override, change, or otherwise add additional mods via [b]VariousDialogueTags_UserConfig.ini[/b]. For the best update-safe method of adding custom plugin entries, create a file named [b]VariousDialogueTags_*.ini[/b], replacing * with any name you want.
-[color=#a4c2f4][b]VariousDialogueTags_*.ini example:[/b][/color][b]
+VDT is an SKSE plugin, with [url=https://github.com/RumCoy/Various-Dialogue-Tags]source code available on GitHub[/url]. While it comes with its own curated built-in list of 1180+ mods [color=#B0B0B0][i](yes, it's 1181—you caught me)[/i][/color], you can change or add mods via dynamic [b]VxT_TagDeck_*.toml[/b] files, replacing * with any name you want (these files are meant to work across the entire VxT suite).
+[color=#a4c2f4][b]VxT_TagDeck_*.toml example:[/b][/color][b]
 [color=#a4c2f4][spoiler][color=#ffffff][quote]
-[b]Only include the [i][Plugin: ...][/i] sections you want to add or change.
-This is the whole file for VariousDialogueTags_MyTags_Example.ini:[code]
-[Plugin:RandoMod.esp]
-Tag=My Custom Tag
-IncludeForms=12345,67890
+[b]Only include the [i][Plugin."..."][/i] sections and fields you want to add or change.
+This is the whole file for VxT_TagDeck_DynamicExample_With+Strange#File-name.toml:[code]
+[Plugin."Ash Nazg.esp"]
+LongTag = ["Hey Macarena"]
+VDT.IncludeForms = [0xD6B, 0x00000E6C]      # Tags ONLY the specified FormIDs.
+VDT.ExcludeForms = [0x000A0C, 0xD5A]        # Excludes these FormIDs.
 
-[Plugin:Ash Nazg.esp]
-Tag=Precious][Tag
+[Plugin."Noot#Noot.esp"]
+ShortTag = ["1stTag", "2ndTag"]
 [/b][/code][/quote][/color][/spoiler][/color][/b]
-[b][color=#a4c2f4]Automatic tags for any and every mod are now available![/color][/b] An option for players trying to trace a particular line, or for those who don't care about having only curated tags: VDT now allows mod dialogue options to be automatically tagged with the mod's plugin name if a curated/user-defined tag does not already exist. This option is disabled by default. Navigate to [i]SKSE\Plugins\VariousDialogueTags_UserConfig.ini[/i] and set [i]GlobalPluginNameFallback=true[/i] to enable. Alternatively (and easier-tively), [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] is now also natively supported—[url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] is completely optional, but it will allow you to freely hide or show tags (automatically-generated or otherwise) while in-game.
+[b][color=#a4c2f4]Automatic tags for any and every mod are now available![/color][/b] An option for players trying to trace a particular line, or for those who don't care about having only curated tags: VDT now allows mod dialogue options to be automatically tagged with the mod's plugin name if a curated/user-defined tag does not already exist. This option is disabled by default. Navigate to [i]SKSE\Plugins\VariousDialogueTags_UserConfig.toml[/i] and set [i]PluginNameFallbackEnabled = true[/i] to enable. Alternatively (and easier-tively), [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] is now also natively supported—[url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] is completely optional, but it will allow you to freely hide or show tags (automatically-generated or otherwise) while in-game.
 
 [b][color=#a4c2f4]"Immersive" Mode is now also available.[/color][/b] Disabled by default—change via [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu[/url] or User Config. When enabled, tags are hidden if all tags in a dialogue menu are the same; tags only appear when multiple different tags/mods are present in the same menu. This is for players who mainly want tags when multiple mods are adding options to the same menu, but otherwise prefer mod-added dialogue to blend in naturally. In practice, this largely hides tags for immersion-related mods such as [url=https://www.nexusmods.com/skyrimspecialedition/mods/32161]Serana Dialogue Add-On[/url], [url=https://www.nexusmods.com/skyrimspecialedition/mods/28905]More Dialogue Options[/url], or [url=https://www.nexusmods.com/skyrimspecialedition/mods/73363]More Ferries[/url], while still showing tags in menus where multiple mods/frameworks can be distinguished.
 
@@ -80,7 +83,7 @@ Adds the description [i]"A key to open or close the door to the Hall of Forgotte
 
 [font=Arial][size=5][b][color=#f1c232]Compatibility[/color][/b][/size][/font]
 [color=#f1c232][b][font=Verdana]✧[/font][/b][/color] [b]Compatible with everything[/b]. No performance impact.
-Yes, [i]everything[/i]. Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/84329]Dragonborn Voice Over (DBVO)[/url]. Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/184221]Dragonborn ReVoiced[/url] (thank you, Raynor1511, for adding native [Tag] support). Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/11802]Legacy of the Dragonborn (LotD)[/url].
+Yes, [i]everything[/i]. Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/84329]Dragonborn Voice Over (DBVO)[/url]. Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/184221]Dragonborn ReVoiced (DBReV)[/url] (thank you, Raynor1511, for adding native [Tag] support). Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/11802]Legacy of the Dragonborn (LotD)[/url].
 
 Compatible with [url=https://www.nexusmods.com/skyrimspecialedition/mods/107676]Dynamic String Distributor (DSD)[/url] and other forms of translations.
 

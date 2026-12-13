@@ -6,15 +6,14 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
-namespace VariousDialogueTags::EmbeddedData
+namespace
 {
-    std::string_view GetInternalData() noexcept
+    std::string_view GetResource(WORD id) noexcept
     {
         constexpr WORD rawDataResourceType = 10;
         const auto module = reinterpret_cast<HMODULE>(&__ImageBase);
         const auto resource = FindResourceW(
-            module, MAKEINTRESOURCEW(IDR_VDT_INTERNAL_DATA),
-            MAKEINTRESOURCEW(rawDataResourceType));
+            module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(rawDataResourceType));
         if (!resource) {
             return {};
         }
@@ -27,5 +26,18 @@ namespace VariousDialogueTags::EmbeddedData
 
         const auto* data = static_cast<const char*>(LockResource(loadedResource));
         return data ? std::string_view(data, size) : std::string_view{};
+    }
+}
+
+namespace VariousDialogueTags::EmbeddedData
+{
+    std::string_view GetTagDeck() noexcept
+    {
+        return GetResource(IDR_VXT_TAG_DECK);
+    }
+
+    std::string_view GetOfficialTagDeck() noexcept
+    {
+        return GetResource(IDR_VXT_OFFICIAL_TAG_DECK);
     }
 }

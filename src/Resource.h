@@ -1,3 +1,4 @@
 #pragma once
 
-#define IDR_VDT_INTERNAL_DATA 101
+#define IDR_VXT_TAG_DECK 102
+#define IDR_VXT_OFFICIAL_TAG_DECK 103

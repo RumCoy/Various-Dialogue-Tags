@@ -2,116 +2,34 @@
 
 #include "Config.h"
 #include "FormOrigin.h"
+#include "TagText.h"
 
 #include <SKSE/SKSE.h>
 #include <SKSE/Translation.h>
 
 #include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace
 {
-    bool EqualsIgnoreCase(std::string_view left, std::string_view right)
-    {
-        if (left.size() != right.size()) {
-            return false;
-        }
-
-        for (std::size_t index = 0; index < left.size(); ++index) {
-            const auto leftCharacter = static_cast<unsigned char>(left[index]);
-            const auto rightCharacter = static_cast<unsigned char>(right[index]);
-            if (std::tolower(leftCharacter) != std::tolower(rightCharacter)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool IsExcludedOriginPlugin(std::string_view filename)
-    {
-        constexpr std::string_view excludedOriginPlugins[] = {
-            "Skyrim.esm",
-            "Update.esm",
-            "Dawnguard.esm",
-            "HearthFires.esm",
-            "Dragonborn.esm",
-            "ccasvsse001-almsivi.esm",
-            "ccBGSSSE001-Fish.esm",
-            "ccbgssse003-zombies.esl",
-            "ccbgssse005-goldbrand.esl",
-            "ccbgssse020-graycowl.esl",
-            "cctwbsse001-puzzledungeon.esm",
-            "cceejsse001-hstead.esm",
-            "ccbgssse035-petnhound.esl",
-            "ccvsvsse002-pets.esl",
-            "ccbgssse034-mntuni.esm",
-            "ccbgssse036-petbwolf.esl",
-            "ccffbsse001-imperialdragon.esl",
-            "ccmtysse002-ve.esl",
-            "cceejsse003-hollow.esm",
-            "ccbgssse031-advcyrus.esm",
-            "ccbgssse038-bowofshadows.esl",
-            "ccbgssse040-advobgobs.esl",
-            "ccbgssse059-ba_dragonplate.esl",
-            "ccbgssse041-netchleather.esl",
-            "ccbgssse063-ba_ebony.esl",
-            "ccbgssse055-ba_orcishscaled.esl",
-            "ccbgssse051-ba_daedricmail.esl",
-            "ccbgssse067-daedinv.esm",
-            "ccbgssse068-bloodfall.esl",
-            "ccbgssse069-contest.esl",
-            "ccVSVSSE003-NecroArts.esl",
-            "ccvsvsse004-beafarmer.esl",
-            "ccbgssse025-advdsgs.esm",
-            "ccrmssse001-necrohouse.esl",
-            "ccedhsse003-redguard.esl",
-            "cceejsse004-hall.esl",
-            "cceejsse005-cave.esm",
-            "cckrtsse001_altar.esl",
-            "ccafdsse001-dwesanctuary.esm"
-        };
-
-        for (const auto excludedOriginPlugin : excludedOriginPlugins) {
-            if (EqualsIgnoreCase(filename, excludedOriginPlugin)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     std::string MakeFallbackTag(std::string_view filename)
     {
-        if (filename.empty() || IsExcludedOriginPlugin(filename)) {
+        if (filename.empty()) {
             return {};
         }
 
         const auto extension = filename.find_last_of('.');
         const auto basename = filename.substr(0, extension);
-        if (basename.empty()) {
-            return {};
-        }
-
-        std::string tag;
-        tag.reserve(basename.size() + 2);
-        tag.push_back('[');
-        tag.append(basename);
-        tag.push_back(']');
-        return tag;
-    }
-
-    bool HasPrefix(std::string_view text, std::string_view tag)
-    {
-        if (!text.starts_with(tag)) {
-            return false;
-        }
-        return text.size() == tag.size() ||
-               std::isspace(static_cast<unsigned char>(text[tag.size()])) != 0;
+        return basename.empty() ? std::string{} : std::string{ basename };
     }
 
     bool IsBlank(std::string_view text)
@@ -142,6 +60,15 @@ namespace
         candidates[candidateCount++] = std::addressof(candidate);
     }
 
+    void AddThirdPartyCandidates(
+        std::array<const VariousDialogueTags::FormOrigin::Identity*, 4>& candidates,
+        std::size_t& candidateCount,
+        const VariousDialogueTags::FormOrigin::Provenance& provenance)
+    {
+        AddCandidate(candidates, candidateCount, provenance.winner);
+        AddCandidate(candidates, candidateCount, provenance.origin);
+    }
+
     struct TagResolution
     {
         std::string tag;
@@ -153,69 +80,105 @@ namespace
         const VariousDialogueTags::Config& config,
         const RE::TESTopic* topic,
         const RE::TESTopicInfo* topicInfo,
-        bool globalPluginNameFallback)
+        bool pluginNameFallbackEnabled)
     {
         const auto topicProvenance = VariousDialogueTags::FormOrigin::Resolve(topic);
         const auto topicInfoProvenance = VariousDialogueTags::FormOrigin::Resolve(topicInfo);
-        const bool topicEligible = topicProvenance &&
-            !IsExcludedOriginPlugin(topicProvenance->origin.filename);
-        const bool topicInfoEligible = topicInfoProvenance &&
-            !IsExcludedOriginPlugin(topicInfoProvenance->origin.filename);
-        if (!topicEligible && !topicInfoEligible) {
+        if (!topicProvenance && !topicInfoProvenance) {
             return {};
         }
 
         std::array<const VariousDialogueTags::FormOrigin::Identity*, 4> candidates{};
         std::size_t candidateCount = 0;
 
-        const auto* topicOrigin = topicEligible ?
-            std::addressof(topicProvenance->origin) : nullptr;
-        if (topicInfoEligible) {
-            if (!topicOrigin || topicInfoProvenance->winner.file != topicOrigin->file) {
-                AddCandidate(candidates, candidateCount, topicInfoProvenance->winner);
-            }
-            if (!topicOrigin || topicInfoProvenance->origin.file != topicOrigin->file) {
+        if (topicInfoProvenance) {
+            if (config.IsOfficialPlugin(topicInfoProvenance->origin.filename)) {
                 AddCandidate(candidates, candidateCount, topicInfoProvenance->origin);
+            } else {
+                AddThirdPartyCandidates(candidates, candidateCount, *topicInfoProvenance);
+                if (topicProvenance &&
+                    !config.IsOfficialPlugin(topicProvenance->origin.filename)) {
+                    AddThirdPartyCandidates(candidates, candidateCount, *topicProvenance);
+                }
             }
-        }
-        if (topicEligible) {
-            AddCandidate(candidates, candidateCount, topicProvenance->winner);
-            AddCandidate(candidates, candidateCount, topicProvenance->origin);
+        } else if (topicProvenance) {
+            if (config.IsOfficialPlugin(topicProvenance->origin.filename)) {
+                AddCandidate(candidates, candidateCount, topicProvenance->origin);
+            } else {
+                AddThirdPartyCandidates(candidates, candidateCount, *topicProvenance);
+            }
         }
 
-        bool explicitRuleFound = false;
         for (std::size_t index = 0; index < candidateCount; ++index) {
-            const auto* candidateRule = config.FindRule(candidates[index]->filename);
-            if (!candidateRule) {
-                continue;
-            }
-            explicitRuleFound = true;
-            if (!candidateRule->modNameTags) {
+            const auto* candidate = candidates[index];
+            const auto* candidateRule = config.FindRule(candidate->filename);
+            if (candidateRule &&
+                candidateRule->Allows(candidate->localFormID, candidate->localFormIDIsLight) &&
+                !candidateRule->tagEnabled) {
                 return {};
             }
         }
 
+        TagResolution configured;
         for (std::size_t index = 0; index < candidateCount; ++index) {
-            const auto* candidateRule = config.FindRule(candidates[index]->filename);
-            if (candidateRule && candidateRule->Allows(candidates[index]->localFormID)) {
-                return TagResolution{
-                    .tag = candidateRule->tag,
-                    .filename = candidates[index]->filename,
-                    .localFormID = candidates[index]->localFormID
-                };
+            const auto* candidate = candidates[index];
+            if (config.IsOfficialPlugin(candidate->filename)) {
+                continue;
             }
+            const auto* candidateRule = config.FindRule(candidate->filename);
+            if (!candidateRule || candidateRule->tag.empty() ||
+                (candidateRule->requiresPluginNameFallback && (!pluginNameFallbackEnabled || !configured.tag.empty())) ||
+                !candidateRule->Allows(candidate->localFormID, candidate->localFormIDIsLight)) {
+                continue;
+            }
+            configured = TagResolution{
+                .tag = candidateRule->tag,
+                .filename = candidate->filename,
+                .localFormID = candidate->localFormID
+            };
+            if (!candidateRule->requiresPluginNameFallback) break;
         }
+        if (!configured.tag.empty()) return configured;
 
-        if (!explicitRuleFound && globalPluginNameFallback) {
+        if (pluginNameFallbackEnabled) {
             for (std::size_t index = 0; index < candidateCount; ++index) {
-                auto tag = MakeFallbackTag(candidates[index]->filename);
+                const auto* candidate = candidates[index];
+                if (config.IsOfficialPlugin(candidate->filename)) {
+                    continue;
+                }
+                const auto* candidateRule = config.FindRule(candidate->filename);
+                if (candidateRule &&
+                    !candidateRule->Allows(candidate->localFormID, candidate->localFormIDIsLight)) {
+                    continue;
+                }
+                auto tag = MakeFallbackTag(candidate->filename);
                 if (!tag.empty()) {
                     return TagResolution{
                         .tag = std::move(tag),
-                        .filename = candidates[index]->filename,
-                        .localFormID = candidates[index]->localFormID
+                        .filename = candidate->filename,
+                        .localFormID = candidate->localFormID
                     };
                 }
+            }
+        }
+
+        if (config.OfficialContentTagsEnabled()) {
+            for (std::size_t index = 0; index < candidateCount; ++index) {
+                const auto* candidate = candidates[index];
+                if (!config.IsOfficialPlugin(candidate->filename)) {
+                    continue;
+                }
+                const auto* candidateRule = config.FindRule(candidate->filename);
+                if (!candidateRule || candidateRule->tag.empty() ||
+                    (candidateRule->requiresPluginNameFallback && !pluginNameFallbackEnabled) ||
+                    !candidateRule->Allows(candidate->localFormID, candidate->localFormIDIsLight)) {
+                    continue;
+                }
+                return TagResolution{
+                    .tag = candidateRule->tag,
+                    .filename = candidate->filename,
+                    .localFormID = candidate->localFormID
+                };
             }
         }
 
@@ -323,6 +286,8 @@ namespace
         std::string output;
         std::string tag;
         bool tagged{};
+        VariousTagText::Style style{ VariousTagText::Style::kBrackets };
+        VariousTagText::Position position{ VariousTagText::Position::kStart };
     };
 
     std::string MakeCacheKey(
@@ -341,7 +306,7 @@ namespace VariousDialogueTags
     {
         REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_DialogueMenu[0] };
         original_ = vtable.write_vfunc(0x4, &DialogueMenuHook::ProcessMessageHook);
-        SKSE::log::info("Installed DialogueMenu hook");
+        SKSE::log::debug("DialogueMenu hook installed");
     }
 
     RE::UI_MESSAGE_RESULTS DialogueMenuHook::ProcessMessageHook(RE::UIMessage& message)
@@ -370,7 +335,9 @@ namespace VariousDialogueTags
         }
 
         const auto& config = Config::GetSingleton();
-        const bool globalPluginNameFallback = config.GlobalPluginNameFallback();
+        const bool pluginNameFallbackEnabled = config.PluginNameFallbackEnabled();
+        const auto tagWrapperStyle = config.TagWrapperStyle();
+        const auto tagPosition = config.TagPosition();
         if (!config.Enabled() || !topicManager || !topicManager->dialogueList) {
             conversation = {};
             return original_(this, message);
@@ -388,7 +355,7 @@ namespace VariousDialogueTags
             conversation.pendingOrigin = visibleSelection;
             conversation.pendingOriginTag = visibleSelection ?
                 ResolveTag(config, selected->parentTopic, selected->parentTopicInfo,
-                    globalPluginNameFallback).tag : std::string{};
+                    pluginNameFallbackEnabled).tag : std::string{};
         }
 
         const bool topLevelCandidate = IsTopLevelCandidate(*topicManager);
@@ -417,7 +384,7 @@ namespace VariousDialogueTags
             menuSignature.append(cacheKey);
             menuSignature.push_back('\0');
             auto tag = ResolveTag(
-                config, option->parentTopic, topicInfo, globalPluginNameFallback);
+                config, option->parentTopic, topicInfo, pluginNameFallbackEnabled);
             if (!tag.tag.empty()) {
                 visibleTags.insert(tag.tag);
             }
@@ -472,7 +439,8 @@ namespace VariousDialogueTags
                 !redundantTag && !immersiveMode;
             if (const auto cached = cache.find(item.cacheKey);
                 cached != cache.end() && cached->second.source == item.text &&
-                cached->second.tag == item.tag.tag && cached->second.tagged == shouldTag) {
+                cached->second.tag == item.tag.tag && cached->second.tagged == shouldTag &&
+                cached->second.style == tagWrapperStyle && cached->second.position == tagPosition) {
                 item.option->topicText = cached->second.output;
                 continue;
             }
@@ -482,24 +450,31 @@ namespace VariousDialogueTags
                 std::string displayText = item.text;
                 if (item.text.starts_with('$') &&
                     !SKSE::Translation::Translate(item.text, displayText)) {
-                    SKSE::log::debug("Deferred unresolved localization token: {}", item.text);
+                    SKSE::log::debug("localization-unresolved: {}", item.text);
                     item.option->topicText = item.text;
                     continue;
                 }
                 if (IsBlank(displayText)) {
-                    SKSE::log::debug("Deferred blank dialogue text: {}", item.text);
+                    SKSE::log::debug("blank: {}", item.text);
                     item.option->topicText = item.text;
                     continue;
                 }
 
-                output = displayText;
-                if (!HasPrefix(output, item.tag.tag)) {
-                    output.reserve(item.tag.tag.size() + 1 + displayText.size());
-                    output.assign(item.tag.tag);
-                    output.push_back(' ');
-                    output.append(displayText);
-                    SKSE::log::debug("Tagged {}|{:X}: {}", item.tag.filename,
-                        item.tag.localFormID, displayText);
+                const auto missingTags = VariousTagText::RenderMissingTags(
+                    displayText,
+                    item.tag.tag,
+                    tagWrapperStyle);
+                if (!missingTags.empty()) {
+                    output = VariousTagText::PlaceRenderedTags(
+                        displayText, missingTags, tagPosition);
+                    SKSE::log::debug(
+                        "tagged: plugin={} form={:X} text={}",
+                        item.tag.filename, item.tag.localFormID, displayText);
+                } else {
+                    output = displayText;
+                    SKSE::log::debug(
+                        "redundant: plugin={} form={:X} text={}",
+                        item.tag.filename, item.tag.localFormID, displayText);
                 }
             }
 
@@ -508,7 +483,9 @@ namespace VariousDialogueTags
                 .source = std::move(item.text),
                 .output = std::move(output),
                 .tag = std::move(item.tag.tag),
-                .tagged = shouldTag
+                .tagged = shouldTag,
+                .style = tagWrapperStyle,
+                .position = tagPosition
             });
         }
 

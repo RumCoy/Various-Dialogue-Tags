@@ -1,9 +1,11 @@
 #pragma once
 
+#include "TagDeck.h"
+#include "TagText.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <iosfwd>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,14 +14,25 @@
 
 namespace VariousDialogueTags
 {
+    struct MenuSettingsUpdate
+    {
+        std::optional<bool> enabled;
+        std::optional<bool> pluginNameFallbackEnabled;
+        std::optional<bool> immersiveMode;
+        std::optional<bool> officialContentTagsEnabled;
+        std::optional<VariousTagText::Style> tagWrapperStyle;
+        std::optional<VariousTagText::Position> tagPosition;
+    };
+
     struct Rule
     {
+        bool requiresPluginNameFallback{ false };
         std::string tag;
         std::unordered_set<std::uint32_t> includeForms;
         std::unordered_set<std::uint32_t> excludeForms;
-        bool modNameTags{ true };
+        bool tagEnabled{ true };
 
-        [[nodiscard]] bool Allows(std::uint32_t localFormID) const;
+        [[nodiscard]] bool Allows(std::uint32_t localFormID, bool lightFormID) const;
     };
 
     class Config
@@ -27,39 +40,68 @@ namespace VariousDialogueTags
     public:
         static Config& GetSingleton();
 
-        bool Load(std::string_view embeddedInternalData,
+        bool Load(std::string_view embeddedTagDeck,
+            std::string_view embeddedOfficialTagDeck,
             const std::filesystem::path& userConfigPath,
-            const std::filesystem::path& tempCachePath);
+            const std::filesystem::path& tempCachePath,
+            bool isExternal = false);
 
         [[nodiscard]] bool Enabled() const noexcept;
         [[nodiscard]] bool SetEnabledFromMenu(bool enabled);
-
-        [[nodiscard]] bool GlobalPluginNameFallback() const noexcept;
-        [[nodiscard]] bool SetGlobalPluginNameFallbackFromMenu(bool enabled);
+        [[nodiscard]] bool PluginNameFallbackEnabled() const noexcept;
+        [[nodiscard]] bool SetPluginNameFallbackEnabledFromMenu(bool enabled);
         [[nodiscard]] bool ImmersiveMode() const noexcept;
         [[nodiscard]] bool SetImmersiveModeFromMenu(bool enabled);
+        [[nodiscard]] bool OfficialContentTagsEnabled() const noexcept;
+        [[nodiscard]] bool SetOfficialContentTagsEnabledFromMenu(bool enabled);
+        [[nodiscard]] VariousTagText::Style TagWrapperStyle() const noexcept;
+        [[nodiscard]] bool SetTagWrapperStyleFromMenu(VariousTagText::Style style);
+        [[nodiscard]] VariousTagText::Position TagPosition() const noexcept;
+        [[nodiscard]] bool SetTagPositionFromMenu(VariousTagText::Position position);
+        [[nodiscard]] bool IsOfficialPlugin(std::string_view pluginName) const;
         [[nodiscard]] const Rule* FindRule(std::string_view pluginName) const;
 
     private:
-        bool LoadUserFile(const std::filesystem::path& path);
+        void Reset();
+
+        bool LoadTagDeck(std::string_view source, bool isExternal);
+        bool LoadOfficialTagDeck(std::string_view source, bool isExternal);
+        std::size_t LoadTagDeckDynamicFiles(const std::filesystem::path& directory);
+        void ResolveTagDeck();
         bool LoadTempCache(const std::filesystem::path& path);
-        std::size_t LoadDynamicFiles(const std::filesystem::path& directory);
-        bool LoadStream(std::istream& input, std::string sourceName,
-            bool loadGeneralSettings, bool loadPluginRules, bool userOverride);
-        [[nodiscard]] bool PersistMenuSetting(
-            std::string_view key, std::string_view value) const;
-        [[nodiscard]] bool SyncUserGeneralSettingsToTempCache() const;
-        [[nodiscard]] bool UpdateGeneralSetting(const std::filesystem::path& path,
-            std::string_view key, std::string_view value, bool createIfMissing) const;
+        bool LoadTomlUserFile(const std::filesystem::path& path);
+        bool LoadToml(std::string_view source, std::string sourceName);
+
+        [[nodiscard]] bool PersistMenuSettings(const MenuSettingsUpdate& update);
+        [[nodiscard]] bool SyncUserGeneralSettingsToTempCache();
+        [[nodiscard]] bool WriteTempCache() const;
+        [[nodiscard]] bool UpdateUserConfig(const MenuSettingsUpdate& update) const;
 
         bool enabled_{ true };
-        bool globalPluginNameFallback_{ false };
+        bool pluginNameFallbackEnabled_{ false };
         bool immersiveMode_{ false };
+        bool officialContentTagsEnabled_{ false };
+        VariousTagText::Style tagWrapperStyle_{ VariousTagText::Style::kBrackets };
+        VariousTagText::Position tagPosition_{ VariousTagText::Position::kStart };
+
         std::optional<bool> userEnabledOverride_;
-        std::optional<bool> userGlobalPluginNameFallbackOverride_;
+        std::optional<bool> userPluginNameFallbackEnabledOverride_;
         std::optional<bool> userImmersiveModeOverride_;
+        std::optional<bool> userOfficialContentTagsEnabledOverride_;
+        std::optional<VariousTagText::Style> userTagWrapperStyleOverride_;
+        std::optional<VariousTagText::Position> userTagPositionOverride_;
+
+        std::optional<bool> cachedEnabledOverride_;
+        std::optional<bool> cachedPluginNameFallbackEnabledOverride_;
+        std::optional<bool> cachedImmersiveModeOverride_;
+        std::optional<bool> cachedOfficialContentTagsEnabledOverride_;
+        std::optional<VariousTagText::Style> cachedTagWrapperStyleOverride_;
+        std::optional<VariousTagText::Position> cachedTagPositionOverride_;
+
         std::filesystem::path userConfigPath_;
         std::filesystem::path tempCachePath_;
+        VxTTagDeck::Deck tagDeck_;
+        std::unordered_set<std::string> officialPlugins_;
         std::unordered_map<std::string, Rule> rules_;
     };
 }

@@ -4,5 +4,6 @@
 
 namespace VariousDialogueTags::EmbeddedData
 {
-    [[nodiscard]] std::string_view GetInternalData() noexcept;
+    [[nodiscard]] std::string_view GetTagDeck() noexcept;
+    [[nodiscard]] std::string_view GetOfficialTagDeck() noexcept;
 }

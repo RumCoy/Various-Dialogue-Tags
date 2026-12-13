@@ -3,6 +3,7 @@
 #include <SKSE/SKSE.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,7 @@ namespace VariousDialogueTags
     {
         REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_DialogueMenu[0] };
         original_ = vtable.write_vfunc(0x4, &DBVO2LegacyCompatibility::ProcessMessageHook);
-        SKSE::log::info("Installed DBVO/DBReV compatibility hook");
+        SKSE::log::debug("DBVO/DBReV hook installed");
     }
 
     RE::UI_MESSAGE_RESULTS DBVO2LegacyCompatibility::ProcessMessageHook(RE::UIMessage& message)
@@ -58,8 +59,7 @@ namespace VariousDialogueTags
                     }
 
                     const auto snapshot = std::find_if(
-                        snapshots.begin(),
-                        snapshots.end(),
+                        snapshots.begin(), snapshots.end(),
                         [option](const TopicTextSnapshot& entry) {
                             return entry.option == option;
                         });

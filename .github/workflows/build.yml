@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: Create versioned GitHub release
+        description: Create release
         required: false
         type: boolean
         default: false
       version:
-        description: Version (used only when creating a release; e.g. 1.0.0 or v1.0.0)
+        description: Version (X.Y.Z or vX.Y.Z)
         required: false
         type: string
 
@@ -22,9 +22,8 @@ permissions:
 
 env:
   VCPKG_DEFAULT_TRIPLET: x64-windows-static-md
-  VCPKG_FEATURE_FLAGS: manifests,registries,binarycaching
+  VCPKG_FEATURE_FLAGS: manifests,binarycaching
   VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-binary-cache
-  VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}\cmake\vcpkg-triplets
   SCCACHE_GHA_ENABLED: "true"
   SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
 
@@ -37,6 +36,15 @@ jobs:
       - name: Check out project
         uses: actions/checkout@v6
         with:
+          persist-credentials: false
+
+      - name: Check out VxT Tag Deck
+        uses: actions/checkout@v6
+        with:
+          repository: RumCoy/VxT-Tag-Deck
+          ref: main
+          path: build/vxt-tag-deck
+          token: ${{ secrets.VXT_TAG_DECK_TOKEN }}
           persist-credentials: false
 
       - name: Resolve release version
@@ -53,59 +61,51 @@ jobs:
             "version=" >> $env:GITHUB_OUTPUT
             exit 0
           }
-
           if ([string]::IsNullOrWhiteSpace($version)) {
-            throw "A version is required when Create versioned GitHub release is checked."
+            throw "Version required when create_release=true"
           }
-
           if (!$version.StartsWith('v')) {
             $version = "v$version"
           }
-
           if ($version -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-            throw "Version must use X.Y.Z or vX.Y.Z format."
+            throw "Version must be X.Y.Z or vX.Y.Z"
           }
 
           "version=$version" >> $env:GITHUB_OUTPUT
-          "Release version: $version"
 
       - name: Check out dependencies
         shell: pwsh
-        run: git submodule update --init --depth 1 --jobs 2 lib/commonlibsse-ng lib/skse-menu-framework
+        run: |
+          git submodule update --init --depth 1 --jobs 2 lib/commonlibsse-ng lib/skse-menu-framework
+          if ($LASTEXITCODE -ne 0) { throw "Submodule initialization failed" }
+
+          # CommonLib auto-fetches its verified CI prebuilt only from an exact release tag.
+          git -C lib/commonlibsse-ng fetch --force --tags --depth 1 origin
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch CommonLib release tags" }
+
+          $tag = (git -C lib/commonlibsse-ng describe --tags --exact-match HEAD 2>$null | Out-String).Trim()
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            throw "CommonLib submodule is not pinned to an exact release tag"
+          }
+          "CommonLib release: $tag"
 
       - name: Get dependency versions
         id: dependency-versions
         shell: pwsh
         run: |
-          "commonlibsse=$(git rev-parse HEAD:lib/commonlibsse-ng)" >> $env:GITHUB_OUTPUT
-          "openvr=$(git -C lib/commonlibsse-ng rev-parse HEAD:extern/openvr)" >> $env:GITHUB_OUTPUT
+          $commonLib = (git rev-parse HEAD:lib/commonlibsse-ng).Trim()
+          $manifest = Get-Content -Raw -LiteralPath vcpkg.json | ConvertFrom-Json
+          $vcpkg = $manifest.'builtin-baseline'
 
-          $configuration = Get-Content -Raw -LiteralPath vcpkg-configuration.json | ConvertFrom-Json
-          $vcpkg = $configuration.'default-registry'.baseline
-          if ($vcpkg -notmatch '^[0-9a-fA-F]{40}$') {
-            throw "Expected a 40-character vcpkg baseline in vcpkg-configuration.json"
-          }
+          if ($commonLib -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid CommonLib commit" }
+          if ($vcpkg -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid vcpkg baseline" }
+
+          "commonlibsse=$($commonLib.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "vcpkg=$($vcpkg.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
-      - name: Get runner version
-        id: runner-version
-        shell: pwsh
-        run: |
-          $version = $env:ImageVersion
-          if ([string]::IsNullOrWhiteSpace($version)) {
-            $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-            $installationPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-            if ([string]::IsNullOrWhiteSpace($installationPath)) {
-              throw "Visual Studio installation not found"
-            }
-            $toolsetFile = Join-Path $installationPath "VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
-            $version = "msvc-" + (Get-Content -Raw -LiteralPath $toolsetFile).Trim()
-          }
-          "version=$version" >> $env:GITHUB_OUTPUT
-
-      - name: Restore vcpkg tool
+      - name: Cache vcpkg tool
         id: vcpkg-tool-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache@v6
         with:
           path: vcpkg
           key: vcpkg-tool-${{ runner.os }}-${{ steps.dependency-versions.outputs.vcpkg }}
@@ -124,261 +124,175 @@ jobs:
         shell: pwsh
         run: .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
 
-      - name: Save vcpkg tool
-        if: steps.vcpkg-tool-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: vcpkg
-          key: ${{ steps.vcpkg-tool-cache.outputs.cache-primary-key }}
-
-      - name: Restore vcpkg installed tree
-        id: vcpkg-installed-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: build/release/vcpkg_installed
-          key: vcpkg-installed-ninja-release-${{ runner.os }}-${{ steps.runner-version.outputs.version }}-x64-windows-static-md-${{ steps.dependency-versions.outputs.vcpkg }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', '.gitmodules', 'lib/commonlibsse-ng/vcpkg.json', 'cmake/vcpkg-triplets/x64-windows-static-md.cmake') }}
-
-      - name: Restore vcpkg binary cache
-        if: steps.vcpkg-installed-cache.outputs.cache-hit != 'true'
-        id: vcpkg-cache
-        uses: actions/cache/restore@v6
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v6
         with:
           path: vcpkg-binary-cache
-          key: vcpkg-binary-ninja-release-${{ runner.os }}-${{ steps.runner-version.outputs.version }}-x64-windows-static-md-${{ steps.dependency-versions.outputs.vcpkg }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', '.gitmodules', 'lib/commonlibsse-ng/vcpkg.json', 'cmake/vcpkg-triplets/x64-windows-static-md.cmake') }}
-
-      - name: Ensure vcpkg binary cache directory exists
-        if: steps.vcpkg-installed-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          key: vcpkg-binary-${{ runner.os }}-${{ steps.dependency-versions.outputs.vcpkg }}-${{ hashFiles('vcpkg.json', 'cmake/vcpkg-triplets/x64-windows-static-md.cmake') }}
 
       - name: Cache CommonLibSSE prebuilt
-        id: commonlib-prebuilt-cache
         uses: actions/cache@v6
         with:
           path: build/release/lib/commonlibsse-ng/.prebuilt
-          key: commonlibsse-prebuilt-v2-${{ runner.os }}-${{ steps.dependency-versions.outputs.commonlibsse }}
-          restore-keys: |
-            commonlibsse-prebuilt-${{ runner.os }}-${{ steps.dependency-versions.outputs.commonlibsse }}
-
-      - name: Locate cached CommonLibSSE prebuilt
-        id: commonlib-prebuilt
-        if: steps.commonlib-prebuilt-cache.outputs.cache-hit == 'true'
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE "build/release/lib/commonlibsse-ng/.prebuilt"
-          $bundle = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "lib/CommonLibSSE.lib") } |
-            Select-Object -First 1
-          if ($bundle) {
-            "dir=$($bundle.FullName)" >> $env:GITHUB_OUTPUT
-          } else {
-            "dir=" >> $env:GITHUB_OUTPUT
-          }
+          key: commonlibsse-prebuilt-v3-${{ runner.os }}-${{ steps.dependency-versions.outputs.commonlibsse }}
 
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.11
 
-      - name: Merge and validate layered internal data
+      - name: Configure and build
         shell: pwsh
-        run: |
-          $mergedPath = Join-Path $env:GITHUB_WORKSPACE "build/layered-data/VariousDialogueTags_InternalData.ini"
-          & ./scripts/Merge-TagLayers.ps1 `
-            -Product VDT `
-            -BasePath resources/SharedParentList_Base.ini `
-            -CuratedPath resources/VariousDialogueTags_Curated.ini `
-            -OutputPath $mergedPath
-
-      - name: Configure CMake
-        shell: cmd
         env:
           VCPKG_ROOT: ${{ github.workspace }}\vcpkg
-          VCPKG_MANIFEST_INSTALL: ${{ steps.vcpkg-installed-cache.outputs.cache-hit == 'true' && 'OFF' || 'ON' }}
-          COMMONLIB_PREBUILT_DIR: ${{ steps.commonlib-prebuilt.outputs.dir }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
-          call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake" -DVCPKG_MANIFEST_INSTALL=%VCPKG_MANIFEST_INSTALL% -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCOMMONLIB_PREBUILT_DIR="%COMMONLIB_PREBUILT_DIR%" -DVDT_PRECOMPILE_HEADERS=OFF -DVDT_INTERNAL_DATA_PREMERGED_PATH="%GITHUB_WORKSPACE%\build\layered-data\VariousDialogueTags_InternalData.ini"
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
 
-      - name: Check CommonLibSSE build mode
-        id: commonlib-build-mode
-        shell: pwsh
-        run: |
-          $ninja = Get-Content -Raw -LiteralPath build/release/build.ninja
-          $prebuilt = $ninja -match '[\\/]\.prebuilt[\\/].*[\\/]lib[\\/]CommonLibSSE\.lib'
-          "prebuilt=$($prebuilt.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Out-String).Trim()
+          if (!$vs) { throw "Visual Studio not found" }
 
-      - name: Trim CommonLibSSE prebuilt cache
-        if: steps.commonlib-build-mode.outputs.prebuilt == 'true'
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE "build/release/lib/commonlibsse-ng/.prebuilt"
-          $before = (Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
-          Get-ChildItem -LiteralPath $root -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in '.zip', '.sha256' } |
-            Remove-Item -Force
-          Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name.EndsWith('.x') } |
-            Remove-Item -Recurse -Force
-          $after = (Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
-          "CommonLibSSE prebuilt cache payload: {0:N1} MB -> {1:N1} MB" -f ($before / 1MB), ($after / 1MB)
+          Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll") -Force
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
 
-      - name: Restore CommonLib OpenVR
-        if: steps.commonlib-build-mode.outputs.prebuilt != 'true'
-        id: openvr-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            lib/commonlibsse-ng/extern/openvr/headers
-            lib/commonlibsse-ng/extern/openvr/lib/win64
-          key: commonlib-openvr-${{ runner.os }}-${{ steps.dependency-versions.outputs.openvr }}
-
-      - name: Check out CommonLib OpenVR
-        if: steps.commonlib-build-mode.outputs.prebuilt != 'true' && steps.openvr-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: git -C lib/commonlibsse-ng submodule update --init --depth 1 extern/openvr
-
-      - name: Save CommonLib OpenVR
-        if: steps.commonlib-build-mode.outputs.prebuilt != 'true' && steps.openvr-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            lib/commonlibsse-ng/extern/openvr/headers
-            lib/commonlibsse-ng/extern/openvr/lib/win64
-          key: commonlib-openvr-${{ runner.os }}-${{ steps.dependency-versions.outputs.openvr }}
-
-      - name: Save vcpkg binary cache
-        if: steps.vcpkg-installed-cache.outputs.cache-hit != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: vcpkg-binary-cache
-          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
-
-      - name: Save vcpkg installed tree
-        if: steps.vcpkg-installed-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: build/release/vcpkg_installed
-          key: ${{ steps.vcpkg-installed-cache.outputs.cache-primary-key }}
-
-      - name: Build DLL
-        shell: cmd
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
-          call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-          cmake --build build/release --parallel
-          if errorlevel 1 (
-            sccache --show-stats
-            exit /b 1
+          $args = @(
+            '-S', '.',
+            '-B', 'build/release',
+            '-G', 'Ninja',
+            '-DCMAKE_BUILD_TYPE=Release',
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake",
+            '-DCMAKE_CXX_COMPILER_LAUNCHER=sccache',
+            '-DCOMMONLIB_PREBUILT=ON',
+            '-DVDT_PRECOMPILE_HEADERS=OFF',
+            "-DVXT_TAG_DECK_SOURCE_DIR=$env:GITHUB_WORKSPACE\build\vxt-tag-deck"
           )
+          if (![string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
+            $cmakeVersion = $env:RELEASE_VERSION.Substring(1)
+            $args += "-DVXT_RELEASE_VERSION=$cmakeVersion"
+          }
+
+          & cmake @args 2>&1 | Tee-Object -FilePath build/release/configure.log
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+          $configureLog = Get-Content -Raw -LiteralPath build/release/configure.log
+          if ($configureLog -notmatch 'CommonLibSSE: linking prebuilt binary from') {
+            throw "CommonLib prebuilt was not selected"
+          }
+
+          cmake --build build/release --parallel
+          if ($LASTEXITCODE -ne 0) {
+            sccache --show-stats
+            throw "Build failed"
+          }
           sccache --show-stats
 
-      - name: Create mod staging folders
+      - name: Stage and validate package
         shell: pwsh
         env:
-          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          $resourceSource = "resources"
-          $internalDataSource = "build/release/VariousDialogueTags_InternalData.ini"
-          $descriptorSource = Join-Path $resourceSource "aaaRumCoy_DESC.ini"
-          $packagedUserConfig = "package/Data/SKSE/Plugins/VariousDialogueTags_UserConfig.ini"
+          Remove-Item package -Recurse -Force -ErrorAction SilentlyContinue
+          cmake --install build/release --config Release --prefix package/Data
+          if ($LASTEXITCODE -ne 0) { throw "CMake install failed" }
 
-          cmake --install build/release --prefix package/Data
-          if (!(Test-Path package/Data/SKSE/Plugins/00_VariousDialogueTags.dll)) {
-            throw "Expected packaged DLL was not produced: 00_VariousDialogueTags.dll"
-          }
-          if (!(Test-Path -LiteralPath $packagedUserConfig)) {
-            throw "Expected packaged user configuration was not produced: $packagedUserConfig"
-          }
-          $dllBytes = [System.IO.File]::ReadAllBytes(
-            "package/Data/SKSE/Plugins/00_VariousDialogueTags.dll")
-          $dllText = [System.Text.Encoding]::Latin1.GetString($dllBytes)
-          $internalDataMarker = Get-Content -LiteralPath $internalDataSource |
-            Where-Object { $_ -match '^\[Plugin:.+\]$' } |
-            Select-Object -First 1
-          if (!$internalDataMarker) {
-            throw "Expected a plugin marker in $internalDataSource"
-          }
-          if (!$dllText.Contains($internalDataMarker)) {
-            throw "Embedded internal-data marker was not found in 00_VariousDialogueTags.dll: $internalDataMarker"
-          }
-          if (Test-Path package/Data/SKSE/Plugins/VariousDialogueTags_InternalData.ini) {
-            throw "Internal data must be embedded in the DLL, not packaged as a separate INI"
+          $dll = "package/Data/SKSE/Plugins/00_VariousDialogueTags.dll"
+          $config = "package/Data/SKSE/Plugins/VariousDialogueTags_UserConfig.toml"
+          $legacy = "package/Data/SKSE/Plugins/VariousDialogueTags_UserConfig.ini"
+          $deck = "package/Data/SKSE/Plugins/TagDeck.toml"
+          $legal = "package/Data/Docs/VxT/Various Dialogue Tags/LICENSES_AND_SOURCE.txt"
+
+          if (!(Test-Path -LiteralPath $dll)) { throw "Missing DLL: $dll" }
+          if (!(Test-Path -LiteralPath $config)) { throw "Missing UserConfig TOML: $config" }
+          if (Test-Path -LiteralPath $legacy) { throw "Legacy UserConfig INI packaged: $legacy" }
+          if (Test-Path -LiteralPath $deck) { throw "Loose TagDeck.toml packaged: $deck" }
+          if (!(Test-Path -LiteralPath $legal)) { throw "Missing legal bundle: $legal" }
+          if (!(Test-Path -LiteralPath "package/Data/aaaRumCoy_DESC.ini")) { throw "Missing aaaRumCoy_DESC.ini" }
+
+          if (![string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
+            $expectedVersion = $env:RELEASE_VERSION.Substring(1)
+            $cache = Get-Content -Raw -LiteralPath build/release/CMakeCache.txt
+            if ($cache -notmatch "(?m)^VXT_RELEASE_VERSION:STRING=$([regex]::Escape($expectedVersion))$") {
+              throw "CMake release version does not match requested release: $expectedVersion"
+            }
           }
 
-          if (!(Test-Path -LiteralPath $descriptorSource)) {
-            throw "Expected descriptor file was not found: $descriptorSource"
-          }
-          Copy-Item -LiteralPath $descriptorSource -Destination package/Data/aaaRumCoy_DESC.ini
+          if ((Get-Item -LiteralPath $legal).Length -le 0) { throw "Empty legal bundle: $legal" }
 
-          $legalDirectory = "package/Data/Docs/Various Dialogue Tags"
-          $legalFile = Join-Path $legalDirectory "LICENSES_AND_SOURCE.txt"
-          New-Item -ItemType Directory -Force -Path $legalDirectory | Out-Null
-
-          @(
-            "VARIOUS DIALOGUE TAGS"
-            "LICENSES AND SOURCE INFORMATION"
-            ""
-            "Corresponding source code is available from the public repository associated with this release."
-          ) | Set-Content -LiteralPath $legalFile -Encoding utf8
-
-          function Add-LicenseSection {
-            param([string]$Title, [string]$SourcePath)
-            Add-Content -LiteralPath $legalFile -Value @("", "===== $Title =====", "") -Encoding utf8
-            Get-Content -Raw -LiteralPath $SourcePath | Add-Content -LiteralPath $legalFile -Encoding utf8
-          }
-
-          Add-LicenseSection "Various Dialogue Tags license notice" "LICENSE"
-          Add-LicenseSection "GNU General Public License version 3" "COPYING"
-          Add-LicenseSection "CommonLibSSE-NG exceptions" "lib/commonlibsse-ng/EXCEPTIONS.md"
-          Add-LicenseSection "CommonLibSSE-NG original MIT license" "lib/commonlibsse-ng/licenses/LICENSE-MIT"
-          Add-LicenseSection "SKSE Menu Framework LGPL-2.1" "lib/skse-menu-framework/LICENSE"
-          Add-LicenseSection "DirectXMath license notices" "build/release/vcpkg_installed/x64-windows-static-md/share/directxmath/copyright"
-          Add-LicenseSection "DirectXTK license notices" "build/release/vcpkg_installed/x64-windows-static-md/share/directxtk/copyright"
-          Add-LicenseSection "fmt license notices" "build/release/vcpkg_installed/x64-windows-static-md/share/fmt/copyright"
-          Add-LicenseSection "rapidcsv license notices" "build/release/vcpkg_installed/x64-windows-static-md/share/rapidcsv/copyright"
-          Add-LicenseSection "spdlog license notices" "build/release/vcpkg_installed/x64-windows-static-md/share/spdlog/copyright"
-
-      - name: Upload ready-to-install mod package
+      - name: Upload package
         uses: actions/upload-artifact@v6
         with:
-          name: Various Dialogue Tags
-          path: package/
+          name: Various-Dialogue-Tags
+          path: package/Data
           if-no-files-found: error
 
-      - name: Create versioned release archive
-        if: ${{ inputs.create_release }}
-        id: release-archive
+      - name: Create release archive
+        if: inputs.create_release
+        id: archive
         shell: pwsh
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
-          $archive = "Various-Dialogue-Tags-$env:VERSION.zip"
-          Compress-Archive -Path package/* -DestinationPath $archive
-          "archive=$archive" >> $env:GITHUB_OUTPUT
+          $zip = "Various-Dialogue-Tags-$env:VERSION.zip"
+          Compress-Archive -Path package/Data/* -DestinationPath $zip -CompressionLevel Optimal
+          "path=$zip" >> $env:GITHUB_OUTPUT
 
       - name: Create GitHub release
-        if: ${{ inputs.create_release }}
+        if: inputs.create_release
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
-          ARCHIVE: ${{ steps.release-archive.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
         run: |
-          gh release create $env:VERSION $env:ARCHIVE `
-            --repo $env:GITHUB_REPOSITORY `
-            --target $env:GITHUB_SHA `
-            --title $env:VERSION `
-            --generate-notes
+          $deckShaPath = "build/release/VxTTagDeck/TagDeck.sha"
+          if (!(Test-Path -LiteralPath $deckShaPath)) {
+            throw "Missing Tag Deck commit SHA: $deckShaPath"
+          }
+          $deckSha = (Get-Content -Raw -LiteralPath $deckShaPath).Trim().ToLowerInvariant()
+          if ($deckSha -notmatch '^[0-9a-f]{40}$') {
+            throw "Invalid Tag Deck commit SHA: $deckSha"
+          }
+          $shortDeckSha = $deckSha.Substring(0, 7)
+          $deckUrl = "https://github.com/RumCoy/VxT-Tag-Deck/commit/$deckSha"
+          $notes = "### Build`n`nVxT Tag Deck commit: [$shortDeckSha]($deckUrl)"
 
-      - name: Upload build logs on failure
+          $sourceSha = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sourceSha -notmatch '^[0-9a-f]{40}$') {
+            throw "Could not resolve the built source commit"
+          }
+
+          $tagRef = "refs/tags/$env:VERSION"
+          $repoApi = "repos/$env:GITHUB_REPOSITORY"
+          $tagRefsJson = gh api "$repoApi/git/matching-refs/tags/$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "Could not inspect release tag $env:VERSION" }
+          $tag = $tagRefsJson | ConvertFrom-Json | Where-Object { $_.ref -ceq $tagRef }
+          if ($tag) {
+            $object = $tag.object
+            while ($object.type -eq 'tag') {
+              $tagJson = gh api "$repoApi/git/tags/$($object.sha)"
+              if ($LASTEXITCODE -ne 0) { throw "Could not resolve release tag $env:VERSION" }
+              $object = ($tagJson | ConvertFrom-Json).object
+            }
+            if ($object.type -ne 'commit' -or $object.sha -ne $sourceSha) {
+              throw "Release tag $env:VERSION does not reference the built source commit $sourceSha"
+            }
+          } else {
+            gh api --method POST "$repoApi/git/refs" -f "ref=$tagRef" -f "sha=$sourceSha" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not create release tag $env:VERSION at $sourceSha" }
+          }
+
+          gh release create $env:VERSION $env:ARCHIVE `
+            --verify-tag `
+            --title "Various Dialogue Tags $env:VERSION" `
+            --generate-notes `
+            --notes $notes
+
+      - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: Various Dialogue Tags - Build Diagnostics
+          name: Various-Dialogue-Tags-failure
           path: |
+            build/release/configure.log
             build/release/CMakeCache.txt
             build/release/vcpkg-manifest-install.log
-            build/release/vcpkg_installed/vcpkg/issue_body.md
           if-no-files-found: ignore

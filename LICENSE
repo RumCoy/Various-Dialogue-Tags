@@ -1,7 +1,7 @@
 # BSD Zero Clause License (SPDX: 0BSD)
 
-Various Dialogue Tags statically links CommonLibSSE-NG v6.7.0. CommonLibSSE-NG
-is licensed under GPL-3.0-or-later with the exceptions supplied in
+Various Dialogue Tags statically links CommonLibSSE-NG, licensed under
+GPL-3.0-or-later with the exceptions supplied in
 lib/commonlibsse-ng/EXCEPTIONS.md.
 
 This license applies only to code authored for Various Dialogue Tags.
