@@ -209,8 +209,8 @@ jobs:
 
           if (![string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
             $expectedVersion = $env:RELEASE_VERSION.Substring(1)
-            $cache = Get-Content -Raw -LiteralPath build/release/CMakeCache.txt
-            if ($cache -notmatch "(?m)^VXT_RELEASE_VERSION:STRING=$([regex]::Escape($expectedVersion))$") {
+            $cache = @(Get-Content -LiteralPath build/release/CMakeCache.txt)
+            if ($cache -cnotcontains "VXT_RELEASE_VERSION:STRING=$expectedVersion") {
               throw "CMake release version does not match requested release: $expectedVersion"
             }
           }
