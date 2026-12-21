@@ -123,8 +123,16 @@ namespace VariousDialogueTags
     bool Config::PluginNameFallbackEnabled() const noexcept { return pluginNameFallbackEnabled_; }
     bool Config::ImmersiveMode() const noexcept { return immersiveMode_; }
     bool Config::OfficialContentTagsEnabled() const noexcept { return officialContentTagsEnabled_; }
-    VariousTagText::Style Config::TagWrapperStyle() const noexcept { return tagWrapperStyle_; }
-    VariousTagText::Position Config::TagPosition() const noexcept { return tagPosition_; }
+    void Config::EnableDBVO1Compatibility() noexcept { dbvo1CompatibilityEnabled_ = true; }
+    bool Config::DBVO1CompatibilityEnabled() const noexcept { return dbvo1CompatibilityEnabled_; }
+    VariousTagText::Style Config::TagWrapperStyle() const noexcept
+    {
+        return dbvo1CompatibilityEnabled_ ? VariousTagText::Style::kParentheses : tagWrapperStyle_;
+    }
+    VariousTagText::Position Config::TagPosition() const noexcept
+    {
+        return dbvo1CompatibilityEnabled_ ? VariousTagText::Position::kEnd : tagPosition_;
+    }
 
     bool Config::SetEnabledFromMenu(bool value)
     {

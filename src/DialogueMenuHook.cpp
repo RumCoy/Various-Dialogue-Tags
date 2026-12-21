@@ -336,6 +336,7 @@ namespace VariousDialogueTags
 
         const auto& config = Config::GetSingleton();
         const bool pluginNameFallbackEnabled = config.PluginNameFallbackEnabled();
+        const bool dbvo1Compatibility = config.DBVO1CompatibilityEnabled();
         const auto tagWrapperStyle = config.TagWrapperStyle();
         const auto tagPosition = config.TagPosition();
         if (!config.Enabled() || !topicManager || !topicManager->dialogueList) {
@@ -465,8 +466,9 @@ namespace VariousDialogueTags
                     item.tag.tag,
                     tagWrapperStyle);
                 if (!missingTags.empty()) {
-                    output = VariousTagText::PlaceRenderedTags(
-                        displayText, missingTags, tagPosition);
+                    // DBVO1 compatibility; DBVO1 splits on " (". Preserves any whitespace in the original text (for mod authors who added whitespaces at end of dialogue lines).
+                    output = dbvo1Compatibility ? displayText + ' ' + missingTags :
+                        VariousTagText::PlaceRenderedTags(displayText, missingTags, tagPosition);
                     SKSE::log::debug(
                         "tagged: plugin={} form={:X} text={}",
                         item.tag.filename, item.tag.localFormID, displayText);

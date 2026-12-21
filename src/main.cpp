@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <string>
+#include <RE/T/TESDataHandler.h>
 #include <SKSE/SKSE.h>
 #include <spdlog/spdlog.h>
 #include <Windows.h>
@@ -32,12 +33,13 @@ namespace
             return;
         }
 
+        static bool nativeVoiceOverLoaded = false;
         if (message->type == SKSE::MessagingInterface::kPostPostLoad) {
-            const bool voiceOverLoaded =
+            nativeVoiceOverLoaded =
                 ::GetModuleHandleW(L"DBVO.dll") != nullptr ||
                 ::GetModuleHandleW(L"DBReV.dll") != nullptr;
 
-            if (voiceOverLoaded) {
+            if (nativeVoiceOverLoaded) {
                 VariousDialogueTags::DBVO2LegacyCompatibility::Install();
                 SKSE::log::info("DBVO/DBReV detected; compatibility enabled");
             }
@@ -70,6 +72,16 @@ namespace
                     isExternal);
             });
         if (!loaded) return;
+
+        if (auto* dataHandler = RE::TESDataHandler::GetSingleton();
+            dataHandler && dataHandler->LookupLoadedModByName("DBVO.esp")) {
+            if (nativeVoiceOverLoaded) {
+                SKSE::log::info("DBVO.esp detected with a native voice-over plugin; using native compatibility");
+            } else {
+                VariousDialogueTags::Config::GetSingleton().EnableDBVO1Compatibility();
+                SKSE::log::info("DBVO 1 detected; compatibility enabled");
+            }
+        }
 
         VariousDialogueTags::Menu::Register();
         SKSE::log::info("VDT initialized");

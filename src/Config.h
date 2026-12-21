@@ -54,6 +54,8 @@ namespace VariousDialogueTags
         [[nodiscard]] bool SetImmersiveModeFromMenu(bool enabled);
         [[nodiscard]] bool OfficialContentTagsEnabled() const noexcept;
         [[nodiscard]] bool SetOfficialContentTagsEnabledFromMenu(bool enabled);
+        void EnableDBVO1Compatibility() noexcept;
+        [[nodiscard]] bool DBVO1CompatibilityEnabled() const noexcept;
         [[nodiscard]] VariousTagText::Style TagWrapperStyle() const noexcept;
         [[nodiscard]] bool SetTagWrapperStyleFromMenu(VariousTagText::Style style);
         [[nodiscard]] VariousTagText::Position TagPosition() const noexcept;
@@ -81,6 +83,7 @@ namespace VariousDialogueTags
         bool pluginNameFallbackEnabled_{ false };
         bool immersiveMode_{ false };
         bool officialContentTagsEnabled_{ false };
+        bool dbvo1CompatibilityEnabled_{ false };
         VariousTagText::Style tagWrapperStyle_{ VariousTagText::Style::kBrackets };
         VariousTagText::Position tagPosition_{ VariousTagText::Position::kStart };
 

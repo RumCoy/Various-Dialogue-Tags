@@ -84,6 +84,14 @@ namespace VariousDialogueTags::Menu
                     "> Allows tags such as (Fishing) or (Skyrim)");
             }
 
+            const bool dbvo1Compatibility = config.DBVO1CompatibilityEnabled();
+            const auto hoverFlags = dbvo1Compatibility ? ImGuiMCP::ImGuiHoveredFlags_AllowWhenDisabled :
+                ImGuiMCP::ImGuiHoveredFlags_None;
+            constexpr auto dbvo1Tooltip =
+                "Option locked to prevent dialogue issues with DBVO 1.\n"
+                "Your saved preferences will be restored when DBVO 1 is removed or replaced with DBVO 2.";
+            if (dbvo1Compatibility) ImGuiMCP::BeginDisabled();
+
             int wrapperStyle = WrapperStyleIndex(config.TagWrapperStyle());
             const char* wrapperStyleNames[] = {
                 "Brackets [ ]",
@@ -96,9 +104,8 @@ namespace VariousDialogueTags::Menu
                 (void)config.SetTagWrapperStyleFromMenu(
                     kWrapperStyles[static_cast<std::size_t>(wrapperStyle)]);
             }
-            if (ImGuiMCP::IsItemHovered(0)) {
-                ImGuiMCP::SetTooltip(
-                    "DEFAULT: BRACKETS");
+            if (ImGuiMCP::IsItemHovered(hoverFlags)) {
+                ImGuiMCP::SetTooltip(dbvo1Compatibility ? dbvo1Tooltip : "DEFAULT: BRACKETS");
             }
 
             int tagPosition = TagPositionIndex(config.TagPosition());
@@ -109,10 +116,14 @@ namespace VariousDialogueTags::Menu
                 (void)config.SetTagPositionFromMenu(
                     kTagPositions[static_cast<std::size_t>(tagPosition)]);
             }
-            if (ImGuiMCP::IsItemHovered(0)) {
-                ImGuiMCP::SetTooltip(
+            if (ImGuiMCP::IsItemHovered(hoverFlags)) {
+                ImGuiMCP::SetTooltip(dbvo1Compatibility ? dbvo1Tooltip :
                     "DEFAULT: START\n"
                     "> Positions/places tags before or after text");
+            }
+            if (dbvo1Compatibility) {
+                ImGuiMCP::EndDisabled();
+                ImGuiMCP::TextUnformatted("Some options locked for DBVO 1 compatibility.");
             }
         }
     }
